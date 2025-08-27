@@ -1,0 +1,119 @@
+import math
+from typing import List, Dict
+
+
+# Current trend
+y = 0.10  # +10%
+
+# Decay and similarity parameters
+T1, T2 = 0.02, 2.0
+
+# Thresholds and constants
+theta_buy = 0.005
+theta_sell = 0.005
+gamma = 0.3
+epsilon = 1e-9
+
+# Past events (initial data)
+past_events: List[Dict] = [
+    {"x": 0.10, "t": 14, "return": 0.10, "outcome": 1, "R": 0.6},
+    {"x": 0.095, "t": 42, "return": 0.095, "outcome": 1, "R": 0.2},
+]
+
+
+def similarity(x: float, y: float) -> float:
+    """Computes similarity between past return (x) and current trend (y)."""
+    if y == 0:
+        return 0.0
+    "x here is the past returns of a stock and y is the current trend"
+    diff = abs(x - y)
+    limit = 0.1 * abs(y)   # ±10% window
+    
+    if diff > limit:
+        return 0.0
+    "We take the ratio of diff and limit to compute similarity, in sense the similarity score starts at 1 and any change in the score is with the change in the ratio"
+    return 1 - (diff / limit)
+
+
+def weight(t: float, sim: float) -> float:
+    """Exponential decay with similarity adjustment. The formula from the doc, used this one to avoid overlifting and to have the weight that does not fluctuate too much"""
+    return math.exp((-T1 * t) / (1 + T2 * sim))
+
+
+def reliability_ema(R_old: float, outcome: int, beta: float = 0.05) -> float:
+    "Exponential moving average reliability."
+    """
+    This formula is from the genral forecasting principals series 
+    """
+    return (1 - beta) * R_old + beta * outcome
+
+
+def reliability_decayed(events: List[Dict]) -> float:
+    """Time-decayed reliability score."""
+    succ = 0.0
+    fail = 0.0
+
+    for e in events:
+        if e['outcome'] == 1:
+            succ += e['weight']
+        elif e['outcome'] == -1:
+            fail += e['weight']
+    
+    """
+    This is the ratio of trials pass - trials failed by the total; to avoid cases of zero in denominater we use epsilon
+    """
+
+    return (succ - fail) / (succ + fail + epsilon)
+
+
+def contribution(w: float, R: float, r: float) -> float:
+    """Single event contribution to expected return."""
+    """
+    w is the weight of the event, R is the reliability of the event, r is the past return of the event; why do we multiply insteaded of adding?
+    the reason steams from the need to have a value that references all of the components at once, like each variable here contains some knowledge of the other,
+    like what weightage was used for one of the predictions and how reliable was this reading; by having a single reference value we know all the details.
+    """
+    return w * R * r
+
+
+def expected_return(events: List[Dict]) -> float:
+    """Compute expected return from weighted contributions."""
+    num = 0.0
+    denom = 0.0
+
+    for e in events:
+        num += contribution(e['weight'], e['R'], e['return'])
+        denom += e['weight']
+    """
+    this formulas is a simple contribution of all events divided by the sum of all weights
+    """
+    return num / (denom + epsilon)
+
+
+def confidence(events: List[Dict]) -> float:
+    """Confidence = weighted reliability magnitude."""
+    num = 0.0
+    denom = 0.0
+
+    for e in events:
+        num += abs(e['weight'] * e['R'])
+        denom += e['weight']
+    """
+    Sum of all weights times reliability but withs absolute values to avoid zero readings when say one input is +0.5 and other -0.5 from canceling each other
+
+    """
+    return num / (denom + epsilon)
+
+
+def decision(E: float, conf: float) -> str:
+    """Simple buy/sell/hold decision."""
+    """
+    The logic relies on the fact when the E value is greater than preset theta value and conf, i.e. how confident the code is on the outcome, insense how much gurrente is there. Vice versa for sell part
+    """
+    if E > theta_buy and conf > gamma:
+        return "BUY"
+    elif E < -theta_sell and conf > gamma:
+        return "SELL"
+    else:
+        return "HOLD"
+
