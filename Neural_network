@@ -1,0 +1,73 @@
+# baseline variable
+theta_T1    = torch.tensor([math.log(26.0)], requires_grad=True)    # T1 ~ 26
+theta_sigma = torch.tensor([math.log(SIGMA_SCALE)], requires_grad=True)
+theta_gamma = torch.tensor([0.30], requires_grad=True)              # in (0,1) via sigmoid
+theta_thres = torch.tensor([0.005], requires_grad=True)             # >= 0 via relu
+base_step_T1    = 0.05
+base_step_sigma = 0.02
+base_step_gamma = 0.02
+base_step_thres = 0.0005
+
+# Evaluate baseline
+with torch.no_grad():
+    T1_val    = math.exp(theta_T1.item())
+    sigma_val = math.exp(theta_sigma.item())
+    gamma_val = torch.sigmoid(theta_gamma).item()
+    thres_val = torch.relu(theta_thres).item()
+
+_, best_active, best_summary = run_kernel_backtest(
+    T1_val, sigma_val, gamma_val, thres_val, treat_hold_as_correct=True
+)
+
+print("Baseline hyperparameters:")
+print(f"  T1={T1_val:.2f}, SIGMA_SCALE={sigma_val:.3f}, GAMMA={gamma_val:.3f}, THRESH={thres_val:.4f}")
+print("  Active accuracy =", best_active, "%")
+
+best_params = (T1_val, sigma_val, gamma_val, thres_val)
+
+N_STEPS = 50
+
+for step in range(1, N_STEPS + 1):
+    # Small random perturbation around current theta values
+    with torch.no_grad():
+        theta_T1_trial    = theta_T1    + base_step_T1    * torch.randn_like(theta_T1)
+        theta_sigma_trial = theta_sigma + base_step_sigma * torch.randn_like(theta_sigma)
+        theta_gamma_trial = theta_gamma + base_step_gamma * torch.randn_like(theta_gamma)
+        theta_thres_trial = theta_thres + base_step_thres * torch.randn_like(theta_thres)
+
+        # Map to valid ranges
+        T1_trial    = math.exp(theta_T1_trial.item())
+        sigma_trial = math.exp(theta_sigma_trial.item())
+        gamma_trial = torch.sigmoid(theta_gamma_trial).item()
+        thres_trial = torch.relu(theta_thres_trial).item()
+
+    # Run backtest with trial hyperparameters
+    _, active_acc_trial, _ = run_kernel_backtest(
+        T1_trial, sigma_trial, gamma_trial, thres_trial, treat_hold_as_correct=True
+    )
+
+    improved = active_acc_trial > best_active
+
+    # Accept or reject
+    if improved:
+        with torch.no_grad():
+            theta_T1.copy_(theta_T1_trial)
+            theta_sigma.copy_(theta_sigma_trial)
+            theta_gamma.copy_(theta_gamma_trial)
+            theta_thres.copy_(theta_thres_trial)
+        best_active = active_acc_trial
+        best_params = (T1_trial, sigma_trial, gamma_trial, thres_trial)
+
+    print(
+        f"Step {step:2d} | "
+        f"T1={T1_trial:.2f} | SIGMA={sigma_trial:.3f} | "
+        f"GAMMA={gamma_trial:.3f} | THRES={thres_trial:.4f} | "
+        f"active_acc={active_acc_trial:.2f}% | "
+        f"{'ACCEPT' if improved else 'reject'}"
+    )
+
+
+print("\nBest hyperparameters found:")
+print(f"  T1={best_params[0]:.2f}, SIGMA_SCALE={best_params[1]:.3f}, "
+      f"GAMMA={best_params[2]:.3f}, THRESH={best_params[3]:.4f}")
+print(f"  Best active accuracy = {best_active:.2f}%")
