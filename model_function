@@ -1,0 +1,64 @@
+# transformed the intial code method to function approach to carryout neural optimization
+def run_kernel_backtest(T1_val, sigma_scale_val, gamma_val, threshold_val,treat_hold_as_correct=True):
+
+    returns_array = np.array([r["x"] for r in rolling_returns[-252:]])
+    _sigma_local = sigma_scale_val * np.std(returns_array) * len(returns_array) ** (-1 / 5)
+
+    results = []
+    for j, query_event in enumerate(past_events):
+        query_y = query_event["x"]
+        current_R = query_event["R"]
+
+        memory_events = [dict(e) for e in past_events[:j]]
+        if len(memory_events) == 0:
+            continue
+
+        for e in memory_events:
+            sim = math.exp(-((e["x"] - query_y) ** 2) / (2 * _sigma_local ** 2))
+            w   = math.exp(-e["t"] / T1_val) * sim
+            e["weight"] = w
+
+        E = expected_return(memory_events)    
+        conf = confidence(memory_events, current_R)
+
+        act = decision(E, conf, gamma=gamma_val, threshold=threshold_val)
+
+        actual_direction = "UP" if query_event["actual_return"] > 0 else "DOWN"
+
+        if treat_hold_as_correct:
+           correct = (
+               (act == "BUY" and actual_direction == "UP") or
+               (act == "SELL" and actual_direction == "DOWN") or
+               (act == "HOLD")
+
+           )
+        else:
+            correct = (
+                (act == "BUY" and actual_direction == "UP") or
+                (act == "SELL" and actual_direction == "DOWN")
+            )
+
+
+        results.append({"predicted": act, "actual": actual_direction, "correct": correct})
+
+    df_res = pd.DataFrame(results)
+
+    # Compute active accuracy (excludes HOLD)
+    active = df_res[df_res["predicted"] != "HOLD"]
+    if len(active) == 0:
+        return 0.0
+
+    overall_acc = df_res["correct"].mean() * 100.0
+
+    active = df_res[df_res["predicted"] != "HOLD"]
+    active_acc = active["correct"].mean() * 100.0 if len(active) > 0 else 0.0
+
+    summary = {
+      "n":        len(df_res),
+      "n_active": len(active),
+      "overall":  overall_acc,
+      "active":   active_acc,
+    }
+
+    return overall_acc, active_acc, summary
+
