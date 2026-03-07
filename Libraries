@@ -1,0 +1,16 @@
+import torch 
+import torch.nn as nn
+from sklearn.model_selection import train_test_split
+import math
+from typing import List, Dict
+import pandas as pd
+import yfinance as yf
+import datetime
+import numpy as np
+from datetime import date, timedelta
+import matplotlib.pyplot as plt
+import plotly.express as px
+from scipy.interpolate import interp1d
+from scipy.integrate import quad
+from os import close
+today = date.today()
