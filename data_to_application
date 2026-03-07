@@ -1,0 +1,61 @@
+# below code is from the nathan kernal financial predictor model, this algorithm transforms the above yfinance data into usable data for the kernal function and the neural network
+
+WINDOW = 10     
+SIGMA_SCALE = 1.06    
+
+# 1. Compute ALL rolling returns
+rolling_returns = []
+for i in range(WINDOW, len(coordinates)):
+    past_price = coordinates[i - WINDOW][1]
+    curr_price = coordinates[i][1]
+    x_ret = (curr_price - past_price) / past_price
+    rolling_returns.append({
+        "date": coordinates[i][0],
+        "x":    x_ret
+    })
+
+# Current y is the most recent trend
+y_current = (coordinates[-1][1] - coordinates[-WINDOW][1]) / coordinates[-WINDOW][1]
+
+returns_array = np.array([r["x"] for r in rolling_returns[-252:]])
+_sigma = SIGMA_SCALE * np.std(returns_array) * len(returns_array) ** (-1 / 5)
+
+print(f"y_current (most recent {WINDOW}-day return): {y_current:.4f}")
+print(f"Similarity sigma: {_sigma:.4f}")
+
+
+today_date = coordinates[-1][0]
+R = 0.5                          
+
+past_events = []
+for i, evt in enumerate(rolling_returns[:-WINDOW]):   
+    t_days  = max(1.0, (today_date - evt["date"]).days)
+    t_weeks = t_days / 5.0       
+
+    predicted_up  = evt["x"] > 0
+    actual_return = rolling_returns[i + WINDOW]["x"]
+    actual_up     = actual_return > 0
+
+    outcome = 1 if (predicted_up == actual_up) else -1
+    R       = reliability_ema(R, outcome)
+
+    past_events.append({
+        "date":          evt["date"],
+        "x":             evt["x"],
+        "t":             t_weeks,      
+        "return":        evt["x"],
+        "outcome":       outcome,
+        "R":             R,
+        "predicted_up":  predicted_up,
+        "actual_return": actual_return,
+    })
+
+print(f"past_events ready: {len(past_events)}")
+
+# this part changes traditional data into scaler and vector based to ensure it can be optimized by gradient appraoch
+theta_T1    = torch.tensor([math.log(26.0)], requires_grad=True)   
+theta_sigma = torch.tensor([math.log(SIGMA_SCALE)], requires_grad=True)
+theta_gamma = torch.tensor([0.30], requires_grad=True)             
+theta_thres = torch.tensor([0.005], requires_grad=True)       
+
+optimizer_hp = torch.optim.Adam([theta_T1, theta_sigma, theta_gamma, theta_thres],lr=1e-2)
