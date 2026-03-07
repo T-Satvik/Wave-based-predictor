@@ -1,0 +1,8 @@
+data = yf.download("AAPL", start="2024-01-01", end=today)
+close_prices = data['Close']
+trading_dates = sorted(data.index.date)
+coordinates = [
+    (dt, close_prices.loc[str(dt)].item())
+    for dt in trading_dates
+]
+coordinates.sort()
