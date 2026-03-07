@@ -1,0 +1,39 @@
+# the below code is the intial code module to output the data
+def reliability_ema(R: float, outcome: int, alpha: float = 0.05) -> float:
+    """Exponential moving average of reliability. outcome: +1 correct, -1 wrong."""
+    return alpha * ((outcome + 1) / 2) + (1 - alpha) * R
+
+def similarity(ex: float, qy: float, sigma: float = None) -> float:
+    """Gaussian kernel similarity between event return and query return."""
+    global _sigma
+    s = sigma if sigma is not None else _sigma
+    return math.exp(-((ex - qy) ** 2) / (2 * s ** 2))
+
+def weight(t: float, sim: float, T1: float = 26.0) -> float:
+    """Combine recency decay and similarity into a single weight."""
+    recency = math.exp(-t / T1)          
+    return recency * sim
+
+def expected_return(events: List[Dict]) -> float:
+    """Weighted average of past returns."""
+    total_w = sum(e["weight"] for e in events)
+    if total_w == 0:
+        return 0.0
+    raw = sum(e["weight"] * e["return"] for e in events) / total_w
+    return max(-0.1, min(0.1, raw))
+
+def confidence(events: List[Dict], R: float) -> float:
+    """Normalised total weight as a proxy for confidence."""
+    total_w = sum(e["weight"] for e in events)
+    return math.tanh(total_w / 10.0) * R
+
+def decision(E: float, conf: float,
+             gamma: float = 0.30, threshold: float = 0.002) -> str:
+    """Convert expected return + confidence into BUY / SELL / HOLD."""
+    if conf < gamma:
+        return "HOLD"
+    if E > threshold:
+        return "BUY"
+    if E < -threshold:
+        return "SELL"
+    return "HOLD"
